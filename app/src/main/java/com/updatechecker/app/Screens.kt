@@ -73,7 +73,8 @@ import kotlinx.coroutines.withContext
 enum class AppFilter(val label: String) {
     All("All"),
     Updates("Updates"),
-    Outside("Not from a store"),
+    Stores("From a store"),
+    Apk("APK files"),
     Old("Old"),
     System("System"),
 }
@@ -81,7 +82,8 @@ enum class AppFilter(val label: String) {
 private fun AppItem.matches(filter: AppFilter): Boolean = when (filter) {
     AppFilter.All -> !isSystem
     AppFilter.Updates -> Checker.statusOf(this) == Status.Update
-    AppFilter.Outside -> !isSystem && store == null
+    AppFilter.Stores -> !isSystem && store != null
+    AppFilter.Apk -> isApk
     AppFilter.Old -> isOld
     AppFilter.System -> isSystem
 }
@@ -291,8 +293,12 @@ fun HomeScreen(
                 Panel {
                     LinkRow("My apps", "Installed or updated by you", "${mine.size}") { onOpenList(AppFilter.All) }
                     Line()
-                    LinkRow("Not from a store", "Updated from their download page", "${mine.count { it.store == null }}") {
-                        onOpenList(AppFilter.Outside)
+                    LinkRow("From a store", "Play Store and other stores", "${mine.count { it.store != null }}") {
+                        onOpenList(AppFilter.Stores)
+                    }
+                    Line()
+                    LinkRow("APK files", "Installed from a file, also mods", "${mine.count { it.isApk }}") {
+                        onOpenList(AppFilter.Apk)
                     }
                     Line()
                     LinkRow("Android system", "Version and security patch", Build.VERSION.RELEASE, onOpenSystem)
@@ -419,6 +425,7 @@ fun AppsScreen(
                         Text(
                             when {
                                 apps == null -> "Reading your apps…"
+                                filter == AppFilter.Updates && Checker.running -> "Checking…"
                                 query.isNotBlank() -> "No app with this name"
                                 filter == AppFilter.Updates && Checker.lastCheck == null -> "Tap Check all to look for updates"
                                 filter == AppFilter.Updates -> "No updates found"
@@ -476,6 +483,7 @@ private fun AppRow(app: AppItem, onOpen: () -> Unit, onCheck: () -> Unit, onGet:
                 overflow = TextOverflow.Ellipsis,
                 color = if (status == Status.Update) colors.tertiary else colors.onSurfaceVariant,
             )
+            OriginTag(app)
         }
         when (status) {
             Status.Update -> RowButton("Update", colors.primary, colors.onPrimary, onGet)
@@ -487,6 +495,25 @@ private fun AppRow(app: AppItem, onOpen: () -> Unit, onCheck: () -> Unit, onGet:
             else -> RowButton("Check", colors.primaryContainer, colors.onPrimaryContainer, onCheck)
         }
     }
+}
+
+/** Green for store apps, amber for APK files. */
+@Composable
+private fun OriginTag(app: AppItem) {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        app.origin,
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (app.isApk) colors.tertiaryContainer else colors.primaryContainer)
+            .padding(horizontal = 7.dp),
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        color = if (app.isApk) colors.onTertiaryContainer else colors.onPrimaryContainer,
+    )
 }
 
 @Composable
@@ -553,7 +580,9 @@ fun DetailsScreen(app: AppItem, onCheck: () -> Unit, onBack: () -> Unit) {
                 }
             }
             val note = when (status) {
-                Status.Update -> "Version ${latest?.version} is available."
+                Status.Update -> if (app.isApk && latest?.source == PLAY_SOURCE)
+                    "Version ${latest.version} is on the Play Store. This app came from an APK file, so the Play Store version may not install over it, above all if it is a mod."
+                else "Version ${latest?.version} is available."
                 Status.NotFound -> if (storeName != null) "No version info found. Look for an update in $storeName."
                 else "No download page found. Search opens Google with the app's name."
                 Status.Failed -> "The check failed: ${Checker.resultOf(app)?.error}"
@@ -584,7 +613,7 @@ fun DetailsScreen(app: AppItem, onCheck: () -> Unit, onBack: () -> Unit) {
                     },
                 )
                 Line()
-                InfoRow("Installed from", storeName ?: if (app.canUninstall) "File or browser" else "Came with the phone")
+                InfoRow("Installed from", app.origin)
                 Line()
                 InfoRow("Last updated", dateText(app.updatedAt))
                 Line()
@@ -600,8 +629,8 @@ fun DetailsScreen(app: AppItem, onCheck: () -> Unit, onBack: () -> Unit) {
                 BigButton(
                     when {
                         storeName != null -> if (status == Status.Update) "Update in $storeName" else "Open $storeName"
-                        status == Status.Update -> "Download update"
-                        else -> "Search on Google"
+                        status == Status.Update && latest?.source != PLAY_SOURCE -> "Download update"
+                        else -> "Search for the APK"
                     },
                     colors.primary, colors.onPrimary, Modifier.fillMaxWidth(),
                 ) { context.openUpdate(app, latest) }

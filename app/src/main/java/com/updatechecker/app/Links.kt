@@ -36,9 +36,10 @@ fun Context.openUpdate(app: AppItem, latest: Latest?) {
             return
         }
     }
-    val url = latest?.url.orEmpty()
+    // The Play Store often cannot update an app that came from an APK file, so its page is no use there.
+    val url = if (latest == null || latest.source == PLAY_SOURCE) "" else latest.url
     openInBrowser(
-        url.ifEmpty { "https://www.google.com/search?q=" + Uri.encode("${app.name} ${app.packageName} apk download") }
+        url.ifEmpty { "https://www.google.com/search?q=" + Uri.encode("${app.name} ${latest?.version.orEmpty()} apk download") }
     )
 }
 

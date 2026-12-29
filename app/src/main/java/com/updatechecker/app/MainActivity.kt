@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val prefs = Settings.prefs(this)
+        if (prefs.getBoolean("weekly", false)) WeeklyCheck.set(this, true)
 
         setContent {
             var theme by remember { mutableIntStateOf(prefs.getInt("theme", 0)) }

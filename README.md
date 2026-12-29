@@ -8,9 +8,10 @@ Check every app on your phone for updates in one tap, then open the store or the
 
 - **Check all** looks up the newest version of every app; or check one app at a time.
 - **Update** opens the right place: apps from the Play Store (or another store) open in that store, apps installed from a file or browser open their download page in your browser.
-- No download page known? The button opens a Google search for the app instead.
+- Every app is tagged **Play Store**, another store's name, or **APK file** (installed from a file or browser, like most mods).
+- No download page known for an APK file? The button opens a Google search for it instead.
 - The home screen shows all apps at a glance: update available, latest, or unknown.
-- Filters for updates, apps not from a store, and apps not updated for 6 months.
+- Filters for updates, store apps, APK files, and apps not updated for 6 months.
 - App details: installed and latest version, where it came from, size, permissions, open and uninstall.
 - Optional **weekly check** that notifies you when updates are found (off by default).
 - Android version, security patch age and a shortcut to the phone's own system update.
@@ -38,6 +39,7 @@ Requires Android 8.0 or newer.
 - Google has no public API for Play Store versions, so they are read from the app's public Play Store page. This is unofficial and can stop working when Google changes the page. Apps whose page shows no version have "no version info".
 - Play rolls updates out in stages, so the Play Store may not offer a new version to your phone yet.
 - A check loads one web page per app, so use Wi-Fi if your data is limited.
+- Android cannot tell a mod from the original app. "APK file" only means the app did not come from a store.
 - F-Droid often signs apps with its own key. An app installed from somewhere else may need to be uninstalled before the F-Droid version installs.
 - Android does not let a normal app update other apps silently, so the last tap is always in the store or browser.
 

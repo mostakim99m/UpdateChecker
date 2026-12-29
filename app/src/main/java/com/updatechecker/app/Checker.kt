@@ -3,7 +3,6 @@ package com.updatechecker.app
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,7 +29,7 @@ enum class Status { Unchecked, Checking, Update, UpToDate, NotFound, Failed }
 object Checker {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val results = mutableStateMapOf<String, CheckResult>()
-    private val checking = mutableStateListOf<String>()
+    private val checking = mutableStateMapOf<String, Boolean>()
     private var loaded = false
 
     var running by mutableStateOf(false)
@@ -72,11 +71,13 @@ object Checker {
         problem = null
         done = 0
         total = apps.size
+        apps.forEach { checking[it.packageName] = true }
         scope.launch {
             try {
                 val answers = checkMany(appContext, apps, useAptoide) { app, result ->
                     withContext(Dispatchers.Main.immediate) {
                         results[app.packageName] = result
+                        checking.remove(app.packageName)
                         done++
                     }
                 }
@@ -88,6 +89,7 @@ object Checker {
                     save(appContext, now)
                 }
             } finally {
+                apps.forEach { checking.remove(it.packageName) }
                 running = false
             }
         }
@@ -96,13 +98,13 @@ object Checker {
     fun checkOne(context: Context, app: AppItem, useAptoide: Boolean) {
         if (app.packageName in checking) return
         val appContext = context.applicationContext
-        checking += app.packageName
+        checking[app.packageName] = true
         scope.launch {
             try {
                 results[app.packageName] = checkMany(appContext, listOf(app), useAptoide).getValue(app.packageName)
                 save(appContext, lastCheck)
             } finally {
-                checking -= app.packageName
+                checking.remove(app.packageName)
             }
         }
     }

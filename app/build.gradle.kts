@@ -14,7 +14,9 @@ android {
         targetSdk = 35
         // Every CI build gets a higher versionCode, so updates install over the old app.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.3"
+        versionName = "1.4"
+        // The app is in English only, so the translations of the libraries are left out.
+        resourceConfigurations += "en"
     }
 
     // Always the same key, so new builds install over the old app. Never change it.
@@ -46,6 +48,10 @@ android {
         jvmTarget = "17"
     }
 
+    packaging {
+        resources.excludes += setOf("kotlin/**", "DebugProbesKt.bin", "META-INF/*.version", "META-INF/**/*.version")
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -60,5 +66,4 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
 }

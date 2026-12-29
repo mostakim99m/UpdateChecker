@@ -11,6 +11,8 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
+const val PLAY_SOURCE = "Play Store"
+
 /** The newest version a source knows. [code] is 0 when the source does not tell it. */
 data class Latest(val version: String, val code: Long, val source: String, val url: String)
 
@@ -62,7 +64,7 @@ object Sources {
         // Some apps show "Varies with device" and have no version here.
         val version = (PLAY_VERSION.find(page) ?: PLAY_VERSION_LOOSE.find(page))?.groupValues?.get(1) ?: return null
         if (compareVersions(version, version) == null) return null
-        return Latest(version, 0, "Play Store", address)
+        return Latest(version, 0, PLAY_SOURCE, address)
     }
 
     private fun github(repo: String): Latest? {

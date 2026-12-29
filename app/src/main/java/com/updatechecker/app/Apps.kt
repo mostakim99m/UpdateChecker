@@ -36,6 +36,11 @@ data class AppItem(
 ) {
     val ageDays: Long
         get() = TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis() - updatedAt).coerceAtLeast(0)
+    /** Installed from a file or a browser, like most mods. Android cannot tell a mod from the original. */
+    val isApk: Boolean
+        get() = store == null && canUninstall
+    val origin: String
+        get() = store?.name ?: if (canUninstall) "APK file" else "Built-in"
     val isOld: Boolean
         get() = !isSystem && ageDays > OLD_AFTER_DAYS
 }
