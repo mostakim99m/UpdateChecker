@@ -20,11 +20,11 @@ Check every app on your phone for updates in one tap, then open the store or the
 
 | Installed from | Source |
 | --- | --- |
-| Play Store or another store | Aptoide API (can be turned off in Settings) |
-| File, browser or F-Droid | Aptoide API and F-Droid API |
+| Play Store or another store | The app's Play Store page |
+| File, browser or F-Droid | F-Droid API, then the Play Store page |
 | My own apps | GitHub Releases API |
 
-A check sends app package names to these services. Nothing else leaves the phone.
+Aptoide can be turned on in Settings as an extra source; some networks block it. A check looks apps up by package name on these services. Nothing else leaves the phone.
 
 ## Install
 
@@ -35,8 +35,9 @@ Requires Android 8.0 or newer.
 
 ## Known limits
 
-- Google has no public API for Play Store versions, so store apps are looked up on Aptoide. Apps it does not have show "no version info", and a new version can reach Aptoide and Play on different days.
-- An Aptoide version only counts when it is signed with the same key as the app on your phone.
+- Google has no public API for Play Store versions, so they are read from the app's public Play Store page. This is unofficial and can stop working when Google changes the page. Apps whose page shows no version have "no version info".
+- Play rolls updates out in stages, so the Play Store may not offer a new version to your phone yet.
+- A check loads one web page per app, so use Wi-Fi if your data is limited.
 - F-Droid often signs apps with its own key. An app installed from somewhere else may need to be uninstalled before the F-Droid version installs.
 - Android does not let a normal app update other apps silently, so the last tap is always in the store or browser.
 

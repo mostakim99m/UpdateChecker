@@ -82,5 +82,5 @@ object WeeklyCheck {
 
 object Settings {
     fun prefs(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    fun useAptoide(context: Context) = prefs(context).getBoolean("aptoide", true)
+    fun useAptoide(context: Context) = prefs(context).getBoolean("aptoide", false)
 }

@@ -725,7 +725,7 @@ fun SettingsScreen(
                     }
                 }
                 Line()
-                SwitchRow("Use Aptoide", "Finds new versions of store apps", aptoide, onAptoide)
+                SwitchRow("Also use Aptoide", "An extra source; some networks block it", aptoide, onAptoide)
                 Line()
                 SwitchRow("Show system apps", "Adds a System filter to the list", showSystem, onShowSystem)
             }
@@ -751,7 +751,7 @@ fun SettingsScreen(
                     }
                 }
             }
-            Note("A check sends app package names to Aptoide, F-Droid and GitHub. Nothing else leaves your phone.")
+            Note("A check looks up your apps by package name on Google Play, F-Droid and GitHub, and on Aptoide when it is on. It loads one web page per app, so Wi-Fi is best.")
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -804,7 +804,7 @@ fun AboutDialog(onDone: () -> Unit) {
             )
             Text("Version ${BuildConfig.VERSION_NAME}", fontSize = 14.sp, color = colors.onSurfaceVariant)
             Text(
-                "Checks every app on your phone for updates. To do that it sends app package names to Aptoide, F-Droid and GitHub.",
+                "Checks every app on your phone for updates. To do that it looks them up by package name on Google Play, F-Droid and GitHub.",
                 modifier = Modifier.padding(top = 16.dp),
                 fontSize = 15.sp,
                 lineHeight = 22.sp,

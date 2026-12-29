@@ -112,7 +112,7 @@ object Checker {
         withContext(Dispatchers.IO) { Results.write(context, copy, time) }
     }
 
-    /** Checks the apps in small groups and reports each answer as it comes. */
+    /** Checks a few apps at a time and reports each answer as it comes. */
     suspend fun checkMany(
         context: Context,
         apps: List<AppItem>,
@@ -120,43 +120,46 @@ object Checker {
         onResult: suspend (AppItem, CheckResult) -> Unit = { _, _ -> },
     ): Map<String, CheckResult> {
         val answers = ConcurrentHashMap<String, CheckResult>()
-        val (own, others) = apps.partition { Sources.isOnGitHub(it) }
-        val groups = own.chunked(1) + others.chunked(20)
-        val slots = Semaphore(3)
+        val aptoide = if (useAptoide) askAptoide(context, apps.filter { !Sources.isOnGitHub(it) }) else emptyMap()
+        val slots = Semaphore(4)
         coroutineScope {
-            groups.forEach { group ->
+            apps.forEach { app ->
                 launch(Dispatchers.IO) {
-                    slots.withPermit {
-                        var problem: Exception? = null
-                        val aptoide: Map<String, Latest> = if (!useAptoide || Sources.isOnGitHub(group.first())) emptyMap() else try {
-                            Sources.aptoide(context, group)
-                        } catch (e: Exception) {
-                            problem = e
-                            emptyMap()
-                        }
-                        group.forEach { app ->
-                            val result = check(app, aptoide[app.packageName], problem)
-                            answers[app.packageName] = result
-                            onResult(app, result)
-                        }
-                    }
+                    val result = slots.withPermit { check(app, aptoide[app.packageName]) }
+                    answers[app.packageName] = result
+                    onResult(app, result)
                 }
             }
         }
         return answers
     }
 
-    /** One source being down must not hide the answer of the other. */
-    private fun check(app: AppItem, aptoide: Latest?, aptoideProblem: Exception?): CheckResult {
-        var problem = aptoideProblem
+    /** Aptoide is only an extra, so when it cannot be reached the other sources still answer. */
+    private suspend fun askAptoide(context: Context, apps: List<AppItem>): Map<String, Latest> =
+        withContext(Dispatchers.IO) {
+            val found = HashMap<String, Latest>()
+            try {
+                apps.chunked(20).forEach { found.putAll(Sources.aptoide(context, it)) }
+            } catch (e: Exception) {
+                // Keep what came before the failure.
+            }
+            found
+        }
+
+    private fun check(app: AppItem, aptoide: Latest?): CheckResult {
+        var problem: String? = null
         val other = try {
             Sources.find(app)
         } catch (e: Exception) {
-            problem = e
+            problem = e.message ?: e.toString()
             null
         }
-        val best = listOfNotNull(aptoide, other).maxByOrNull { it.code }
-        return CheckResult(best, if (best == null) problem?.let { it.message ?: it.toString() } else null)
+        val best = when {
+            other == null -> aptoide
+            aptoide == null -> other
+            else -> if ((compareVersions(aptoide.version, other.version) ?: 0) > 0) aptoide else other
+        }
+        return CheckResult(best, if (best == null) problem else null)
     }
 }
 

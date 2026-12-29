@@ -29,12 +29,40 @@ object Sources {
         "com.easyvolume.app" to "mostakim99m/EasyVolume",
     )
 
-    fun isOnGitHub(app: AppItem) = app.packageName in GITHUB
-
-    /** GitHub for my own apps, F-Droid for apps that are not from Play. Null when the source does not have the app. */
+    /**
+     * GitHub for my own apps, F-Droid for apps that are not from Play, and the Play Store page for the rest.
+     * Null when no source has the app.
+     */
     fun find(app: AppItem): Latest? {
         GITHUB[app.packageName]?.let { return github(it) }
-        return if (app.store?.packageName != PLAY_STORE) fdroid(app.packageName) else null
+        var problem: Exception? = null
+        if (app.store?.packageName != PLAY_STORE) {
+            try {
+                fdroid(app.packageName)?.let { return it }
+            } catch (e: Exception) {
+                problem = e
+            }
+        }
+        return play(app.packageName) ?: problem?.let { throw it }
+    }
+
+    fun isOnGitHub(app: AppItem) = app.packageName in GITHUB
+
+    // In the page's data the version comes right before the target Android version: [[["6.38.12"]],[[[35,"15"]]
+    private val PLAY_VERSION = Regex("""\[\[\["([^"]{1,60})"\]\],\[\[\[\d+""")
+    private val PLAY_VERSION_LOOSE = Regex("""\[\[\["(\d+(?:\.\d+)+[^"]{0,30})"\]\]""")
+
+    /** Google has no public API for the newest version, so it is read from the app's Play Store page. */
+    private fun play(packageName: String): Latest? {
+        val address = "https://play.google.com/store/apps/details?id=$packageName"
+        val url = URL("$address&hl=en")
+        val (code, page) = fetch(url)
+        if (code == 404) return null
+        if (code != 200) throw IOException("${url.host} answered with error $code")
+        // Some apps show "Varies with device" and have no version here.
+        val version = (PLAY_VERSION.find(page) ?: PLAY_VERSION_LOOSE.find(page))?.groupValues?.get(1) ?: return null
+        if (compareVersions(version, version) == null) return null
+        return Latest(version, 0, "Play Store", address)
     }
 
     private fun github(repo: String): Latest? {
@@ -61,8 +89,8 @@ object Sources {
     }
 
     /**
-     * Google has no public API for the newest version on Play, so store apps are looked up on Aptoide, many in
-     * one request. It only answers with files signed with the same key as the installed app. The version is
+     * An extra source, off by default because some networks cannot reach it. Many apps go in one request.
+     * It only answers with files signed with the same key as the installed app. The version is
      * sent as 1, so it also names apps that are already up to date. Apps it does not have are left out.
      */
     fun aptoide(context: Context, apps: List<AppItem>): Map<String, Latest> {
@@ -85,18 +113,23 @@ object Sources {
         }
     }
 
-    /** Null when the source answers that it does not have the app. Busy sources are asked again after a pause. */
+    /** Null when the source answers that it does not have the app. */
     private fun get(address: String): JSONObject? {
         val url = URL(address)
+        val (code, body) = fetch(url)
+        return answer(url, code, body)
+    }
+
+    /** Busy sources are asked again after a pause. */
+    private fun fetch(url: URL): Pair<Int, String> {
         var pause = 1_500L
         repeat(2) {
-            val (code, body) = request(url)
-            if (code != 429 && code < 500) return answer(url, code, body)
+            val result = request(url)
+            if (result.first != 429 && result.first < 500) return result
             Thread.sleep(pause)
             pause *= 3
         }
-        val (code, body) = request(url)
-        return answer(url, code, body)
+        return request(url)
     }
 
     private fun request(url: URL): Pair<Int, String> {
@@ -105,7 +138,6 @@ object Sources {
             connection.connectTimeout = 15_000
             connection.readTimeout = 20_000
             connection.setRequestProperty("User-Agent", "UpdateChecker/${BuildConfig.VERSION_NAME}")
-            connection.setRequestProperty("Accept", "application/json")
             val code = connection.responseCode
             val stream = if (code < 400) connection.inputStream else connection.errorStream
             return code to stream?.bufferedReader()?.use { it.readText() }.orEmpty()
