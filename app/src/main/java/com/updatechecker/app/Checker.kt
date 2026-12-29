@@ -8,7 +8,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
-import kotlinx.coroutines.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -99,7 +99,7 @@ object Checker {
         checking += app.packageName
         scope.launch {
             try {
-                results[app.packageName] = withContext(Dispatchers.IO) { check(appContext, app, useAptoide) }
+                results[app.packageName] = checkMany(appContext, listOf(app), useAptoide).getValue(app.packageName)
                 save(appContext, lastCheck)
             } finally {
                 checking -= app.packageName
@@ -112,33 +112,51 @@ object Checker {
         withContext(Dispatchers.IO) { Results.write(context, copy, time) }
     }
 
-    /** Checks a few apps at a time and reports each answer as it comes. */
+    /** Checks the apps in small groups and reports each answer as it comes. */
     suspend fun checkMany(
         context: Context,
         apps: List<AppItem>,
         useAptoide: Boolean,
         onResult: suspend (AppItem, CheckResult) -> Unit = { _, _ -> },
     ): Map<String, CheckResult> {
-        val answers = java.util.concurrent.ConcurrentHashMap<String, CheckResult>()
-        val slots = Semaphore(4)
+        val answers = ConcurrentHashMap<String, CheckResult>()
+        val (own, others) = apps.partition { Sources.isOnGitHub(it) }
+        val groups = own.chunked(1) + others.chunked(20)
+        val slots = Semaphore(3)
         coroutineScope {
-            apps.forEach { app ->
+            groups.forEach { group ->
                 launch(Dispatchers.IO) {
-                    val result = slots.withPermit { check(context, app, useAptoide) }
-                    answers[app.packageName] = result
-                    onResult(app, result)
+                    slots.withPermit {
+                        var problem: Exception? = null
+                        val aptoide: Map<String, Latest> = if (!useAptoide || Sources.isOnGitHub(group.first())) emptyMap() else try {
+                            Sources.aptoide(context, group)
+                        } catch (e: Exception) {
+                            problem = e
+                            emptyMap()
+                        }
+                        group.forEach { app ->
+                            val result = check(app, aptoide[app.packageName], problem)
+                            answers[app.packageName] = result
+                            onResult(app, result)
+                        }
+                    }
                 }
             }
         }
         return answers
     }
 
-    private fun check(context: Context, app: AppItem, useAptoide: Boolean): CheckResult = try {
-        CheckResult(Sources.find(context, app, useAptoide))
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        CheckResult(null, error = e.message ?: e.toString())
+    /** One source being down must not hide the answer of the other. */
+    private fun check(app: AppItem, aptoide: Latest?, aptoideProblem: Exception?): CheckResult {
+        var problem = aptoideProblem
+        val other = try {
+            Sources.find(app)
+        } catch (e: Exception) {
+            problem = e
+            null
+        }
+        val best = listOfNotNull(aptoide, other).maxByOrNull { it.code }
+        return CheckResult(best, if (best == null) problem?.let { it.message ?: it.toString() } else null)
     }
 }
 

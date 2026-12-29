@@ -1,11 +1,11 @@
 package com.updatechecker.app
 
 import android.content.Context
-import android.os.Build
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.URLEncoder
 import java.net.UnknownHostException
 import org.json.JSONArray
 import org.json.JSONException
@@ -14,7 +14,7 @@ import org.json.JSONObject
 /** The newest version a source knows. [code] is 0 when the source does not tell it. */
 data class Latest(val version: String, val code: Long, val source: String, val url: String)
 
-/** Asks the update APIs about one app. Everything here blocks: call it off the main thread. */
+/** Asks the update APIs. Everything here blocks: call it off the main thread. */
 object Sources {
 
     /** Apps that are released on GitHub, by package name. */
@@ -29,24 +29,12 @@ object Sources {
         "com.easyvolume.app" to "mostakim99m/EasyVolume",
     )
 
-    /** Null when no source knows the app. Throws [IOException] when a source could not be reached. */
-    fun find(context: Context, app: AppItem, useAptoide: Boolean): Latest? {
+    fun isOnGitHub(app: AppItem) = app.packageName in GITHUB
+
+    /** GitHub for my own apps, F-Droid for apps that are not from Play. Null when the source does not have the app. */
+    fun find(app: AppItem): Latest? {
         GITHUB[app.packageName]?.let { return github(it) }
-        // Google has no public API for the newest version on Play, so store apps are looked up on Aptoide.
-        // One source being down must not hide the answer of the other.
-        var problem: Exception? = null
-        fun ask(source: () -> Latest?): Latest? = try {
-            source()
-        } catch (e: Exception) {
-            problem = e
-            null
-        }
-        val found = listOfNotNull(
-            if (useAptoide) ask { aptoide(context, app) } else null,
-            if (app.store?.packageName != PLAY_STORE) ask { fdroid(app.packageName) } else null,
-        )
-        if (found.isEmpty()) problem?.let { throw it }
-        return found.maxByOrNull { it.code }
+        return if (app.store?.packageName != PLAY_STORE) fdroid(app.packageName) else null
     }
 
     private fun github(repo: String): Latest? {
@@ -72,25 +60,29 @@ object Sources {
         return Latest(name, code, "F-Droid", "https://f-droid.org/packages/$packageName/")
     }
 
-    private fun aptoide(context: Context, app: AppItem): Latest? {
-        val data = get("https://ws75.aptoide.com/api/7/app/getMeta?package_name=${app.packageName}")
-            ?.optJSONObject("data") ?: return null
-        val file = data.getJSONObject("file")
-        // Only trust a file signed with the same key as the installed app: anything else is a different build.
-        val key = file.optJSONObject("signature")?.optString("sha1").orEmpty().uppercase()
-        if (key !in Apps.signatures(context, app.packageName)) return null
-        val hardware = file.optJSONObject("hardware")
-        if (hardware != null) {
-            if (hardware.optInt("sdk") > Build.VERSION.SDK_INT) return null
-            val cpus = hardware.optJSONArray("cpus") ?: JSONArray()
-            if (cpus.length() > 0 && (0 until cpus.length()).none { cpus.getString(it) in Build.SUPPORTED_ABIS }) return null
+    /**
+     * Google has no public API for the newest version on Play, so store apps are looked up on Aptoide, many in
+     * one request. It only answers with files signed with the same key as the installed app. The version is
+     * sent as 1, so it also names apps that are already up to date. Apps it does not have are left out.
+     */
+    fun aptoide(context: Context, apps: List<AppItem>): Map<String, Latest> {
+        val asked = JSONArray()
+        for (app in apps) {
+            val key = Apps.signature(context, app.packageName) ?: continue
+            asked.put(JSONObject().put("package", app.packageName).put("vercode", 1).put("signature", key))
         }
-        return Latest(
-            version = file.getString("vername"),
-            code = file.getLong("vercode"),
-            source = "Aptoide",
-            url = data.optJSONObject("urls")?.optString("w").orEmpty(),
-        )
+        if (asked.length() == 0) return emptyMap()
+        val list = get("https://ws75.aptoide.com/api/7/listAppsUpdates?apks_data=" + URLEncoder.encode(asked.toString(), "UTF-8"))
+            ?.optJSONArray("list") ?: return emptyMap()
+        return (0 until list.length()).map { list.getJSONObject(it) }.associate { item ->
+            val file = item.getJSONObject("file")
+            item.getString("package") to Latest(
+                version = file.getString("vername"),
+                code = file.getLong("vercode"),
+                source = "Aptoide",
+                url = item.optString("uname").let { if (it.isEmpty()) "" else "https://$it.en.aptoide.com/" },
+            )
+        }
     }
 
     /** Null when the source answers that it does not have the app. Busy sources are asked again after a pause. */

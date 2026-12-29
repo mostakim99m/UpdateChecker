@@ -92,22 +92,22 @@ object Apps {
         return Store(installer, name)
     }
 
-    /** SHA-1 of the keys an app is signed with, written like "8B:0D:…". */
-    fun signatures(context: Context, packageName: String): Set<String> = try {
+    /** SHA-1 of the key an app is signed with, written like "8B:0D:…". */
+    fun signature(context: Context, packageName: String): String? = try {
         val pm = context.packageManager
-        val keys = if (Build.VERSION.SDK_INT >= 28) {
-            val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
-            info?.apkContentsSigners.orEmpty().toList() + info?.signingCertificateHistory.orEmpty().toList()
+        val key = if (Build.VERSION.SDK_INT >= 28) {
+            pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+                ?.apkContentsSigners?.firstOrNull()
         } else {
             @Suppress("DEPRECATION")
-            pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures.orEmpty().toList()
+            pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures?.firstOrNull()
         }
-        keys.map { key ->
-            MessageDigest.getInstance("SHA-1").digest(key.toByteArray())
-                .joinToString(":") { "%02X".format(Locale.US, it.toInt() and 0xFF) }
-        }.toSet()
+        key?.let {
+            MessageDigest.getInstance("SHA-1").digest(it.toByteArray())
+                .joinToString(":") { b -> "%02X".format(Locale.US, b.toInt() and 0xFF) }
+        }
     } catch (e: Exception) {
-        emptySet()
+        null
     }
 }
 

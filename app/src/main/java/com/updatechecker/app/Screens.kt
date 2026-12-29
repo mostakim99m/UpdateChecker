@@ -268,6 +268,15 @@ fun HomeScreen(
                         Legend(Mint, "Latest $latest")
                         Legend(DimGreen, "Unknown ${mine.size - updates - latest}")
                     }
+                    val failed = mine.filter { Checker.statusOf(it) == Status.Failed }
+                    if (failed.isNotEmpty() && Checker.problem == null && !Checker.running) {
+                        Text(
+                            "${failed.size} not checked: ${Checker.resultOf(failed.first())?.error}",
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = Amber,
+                        )
+                    }
                 }
                 BigButton(
                     text = if (Checker.running) "Checking…" else "Check all",
