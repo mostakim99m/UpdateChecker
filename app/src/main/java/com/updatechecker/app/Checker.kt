@@ -19,8 +19,25 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** What the last check of an app said. [latest] is null when no source knows the app, [error] tells why a check failed. */
-data class CheckResult(val latest: Latest?, val error: String? = null, val onPlay: Boolean = false) {
+data class CheckResult(
+    val latest: Latest?,
+    val error: String? = null,
+    val onPlay: Boolean = false,
+    val playDate: Long? = null,
+) {
     val failed: Boolean get() = error != null
+
+    fun statusFor(app: AppItem): Status = when {
+        failed -> Status.Failed
+        latest != null ->
+            if (isNewer(app.version, app.versionCode, latest.version, latest.code)) Status.Update else Status.UpToDate
+        playDate == null -> Status.NotFound
+        // No version number on Play, only a date: anything put on the phone before that day is older.
+        app.updatedAt < playDate -> Status.Update
+        app.store?.packageName == PLAY_STORE -> Status.UpToDate
+        // An APK file installed later can still be an old version.
+        else -> Status.NotFound
+    }
 }
 
 enum class Status { Unchecked, Checking, Update, UpToDate, NotFound, Failed }
@@ -48,10 +65,7 @@ object Checker {
 
     fun statusOf(app: AppItem): Status {
         if (app.packageName in checking) return Status.Checking
-        val result = results[app.packageName] ?: return Status.Unchecked
-        if (result.failed) return Status.Failed
-        val latest = result.latest ?: return Status.NotFound
-        return if (isNewer(app.version, app.versionCode, latest.version, latest.code)) Status.Update else Status.UpToDate
+        return results[app.packageName]?.statusFor(app) ?: Status.Unchecked
     }
 
     /** Shows the answers of the last check, also those of the weekly check in the background. */
@@ -162,7 +176,7 @@ object Checker {
             aptoide == null -> other
             else -> if ((compareVersions(aptoide.version, other.version) ?: 0) > 0) aptoide else other
         }
-        return CheckResult(best, if (best == null) problem else null, found?.onPlay == true)
+        return CheckResult(best, if (best == null) problem else null, found?.onPlay == true, found?.playDate)
     }
 }
 
@@ -183,6 +197,7 @@ object Results {
                 if (!item.has("version")) null
                 else Latest(item.getString("version"), item.getLong("code"), item.getString("source"), item.getString("url")),
                 onPlay = item.optBoolean("play"),
+                playDate = item.optLong("playDate").takeIf { it > 0 },
             )
         }
     }.getOrDefault(emptyMap())
@@ -196,6 +211,7 @@ object Results {
                 item.put("version", it.version).put("code", it.code).put("source", it.source).put("url", it.url)
             }
             if (result.onPlay) item.put("play", true)
+            result.playDate?.let { item.put("playDate", it) }
             apps.put(name, item)
         }
         runCatching {

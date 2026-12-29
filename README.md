@@ -37,7 +37,7 @@ Requires Android 8.0 or newer.
 
 ## Known limits
 
-- Google has no public API for Play Store versions, so they are read from the app's public Play Store page. This is unofficial and can stop working when Google changes the page. Apps whose page shows no version have "no version info".
+- Google has no public API for Play Store versions, so they are read from the app's public Play Store page. This is unofficial and can stop working when Google changes the page. Some pages say "Varies with device" instead of a version. For those the date of the last update on Play is compared with the date on your phone; an APK file installed after that date stays "no version info".
 - Play rolls updates out in stages, so the Play Store may not offer a new version to your phone yet.
 - A check loads one web page per app, so use Wi-Fi if your data is limited.
 - Android cannot tell a mod from the original app. "APK file" only means the app did not come from a store.

@@ -7,6 +7,10 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
+import java.text.ParseException
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -16,8 +20,11 @@ const val PLAY_SOURCE = "Play Store"
 /** The newest version a source knows. [code] is 0 when the source does not tell it. */
 data class Latest(val version: String, val code: Long, val source: String, val url: String)
 
-/** The answer for one app. [onPlay] is true when the app has a Play Store page, even one without a version. */
-data class Found(val latest: Latest?, val onPlay: Boolean)
+/**
+ * The answer for one app. [onPlay] is true when the app has a Play Store page. [playDate] is the day of its
+ * last update there, for pages that say "Varies with device" instead of a version.
+ */
+data class Found(val latest: Latest?, val onPlay: Boolean, val playDate: Long? = null)
 
 /** Asks the update APIs. Everything here blocks: call it off the main thread. */
 object Sources {
@@ -56,7 +63,7 @@ object Sources {
         }
         val latest = fdroid ?: play.latest
         if (latest == null && !play.onPlay) problem?.let { throw it }
-        return Found(latest, play.onPlay)
+        return Found(latest, play.onPlay, play.playDate)
     }
 
     fun isOnGitHub(app: AppItem) = app.packageName in GITHUB
@@ -75,7 +82,20 @@ object Sources {
         // Some apps show "Varies with device" and have no version here.
         val version = (PLAY_VERSION.find(page) ?: PLAY_VERSION_LOOSE.find(page))?.groupValues?.get(1)
             ?.takeIf { compareVersions(it, it) != null }
-        return Found(version?.let { Latest(it, 0, PLAY_SOURCE, address) }, onPlay = true)
+        return Found(version?.let { Latest(it, 0, PLAY_SOURCE, address) }, onPlay = true, playDate = if (version == null) playDate(page) else null)
+    }
+
+    private val PLAY_DATE = Regex("""Updated on(?:\s*<[^>]*>)+\s*([A-Za-z]{3,9} \d{1,2}, \d{4}|\d{1,2} [A-Za-z]{3,9} \d{4})""")
+
+    internal fun playDate(page: String): Long? {
+        val text = PLAY_DATE.find(page)?.groupValues?.get(1) ?: return null
+        val pattern = if (text[0].isDigit()) "d MMM yyyy" else "MMM d, yyyy"
+        val format = SimpleDateFormat(pattern, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        return try {
+            format.parse(text)?.time
+        } catch (e: ParseException) {
+            null
+        }
     }
 
     private fun github(repo: String): Latest? {

@@ -49,9 +49,7 @@ class WeeklyCheckService : JobService() {
         if (answers.values.all { it.failed }) return false
         Results.write(context, answers, System.currentTimeMillis())
 
-        val updates = apps.count { app ->
-            answers[app.packageName]?.latest?.let { isNewer(app.version, app.versionCode, it.version, it.code) } == true
-        }
+        val updates = apps.count { answers[it.packageName]?.statusFor(it) == Status.Update }
         if (updates > 0 && WeeklyCheck.canNotify(context)) notify(context, updates)
         return true
     }

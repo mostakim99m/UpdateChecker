@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         // Every CI build gets a higher versionCode, so updates install over the old app.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.7"
+        versionName = "1.8"
         // The app is in English only, so the translations of the libraries are left out.
         resourceConfigurations += "en"
     }

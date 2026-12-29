@@ -481,6 +481,7 @@ private fun AppRow(app: AppItem, onOpen: () -> Unit, onCheck: () -> Unit, onGet:
     val colors = MaterialTheme.colorScheme
     val status = Checker.statusOf(app)
     val latest = Checker.resultOf(app)?.latest
+    val playDate = Checker.resultOf(app)?.playDate?.let { dateText(it + 43_200_000) } // noon, so the day is right in every time zone
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = 76.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -498,7 +499,7 @@ private fun AppRow(app: AppItem, onOpen: () -> Unit, onCheck: () -> Unit, onGet:
             )
             Text(
                 when (status) {
-                    Status.Update -> "${app.version} → ${latest?.version}"
+                    Status.Update -> if (latest != null) "${app.version} → ${latest.version}" else "${app.version} · updated on Play $playDate"
                     Status.NotFound -> "${app.version} · no version info"
                     Status.Failed -> "${app.version} · check failed"
                     else -> "${app.version} · ${ageText(app.ageDays)}"
@@ -579,6 +580,7 @@ fun DetailsScreen(app: AppItem, onCheck: () -> Unit, onBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val status = Checker.statusOf(app)
     val latest = Checker.resultOf(app)?.latest
+    val playDate = Checker.resultOf(app)?.playDate?.let { dateText(it + 43_200_000) } // noon, so the day is right in every time zone
     val storeName = app.store?.name
     Column(Modifier.fillMaxSize()) {
         IconButton(onClick = onBack, modifier = Modifier.padding(start = 8.dp, top = 8.dp)) {
@@ -607,8 +609,11 @@ fun DetailsScreen(app: AppItem, onCheck: () -> Unit, onBack: () -> Unit) {
             val note = when (status) {
                 Status.Update -> if (app.isApk && latest?.source == PLAY_SOURCE)
                     "Version ${latest.version} is on the Play Store. This app came from an APK file, so the Play Store version may not install over it, above all if it is a mod."
-                else "Version ${latest?.version} is available."
-                Status.NotFound -> if (storeName != null) "No version info found. Look for an update in $storeName."
+                else if (latest != null) "Version ${latest.version} is available."
+                else "Google Play does not show a version number for this app, but it was updated there on $playDate, after your version was installed."
+                Status.NotFound -> if (playDate != null)
+                    "Google Play does not show a version number for this app. It was last updated there on $playDate."
+                else if (storeName != null) "No version info found. Look for an update in $storeName."
                 else "No download page found. Search opens Google with the app's name."
                 Status.Failed -> "The check failed: ${Checker.resultOf(app)?.error}"
                 else -> null
@@ -634,7 +639,8 @@ fun DetailsScreen(app: AppItem, onCheck: () -> Unit, onBack: () -> Unit) {
                     when (status) {
                         Status.Checking -> "Checking…"
                         Status.Unchecked, Status.Failed -> "Not checked"
-                        else -> latest?.let { "${it.version} (${it.source})" } ?: "Unknown"
+                        else -> latest?.let { "${it.version} (${it.source})" }
+                            ?: if (playDate != null) "Hidden by Google Play" else "Unknown"
                     },
                 )
                 Line()
