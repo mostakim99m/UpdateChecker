@@ -410,7 +410,8 @@ fun AppsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 AppFilter.entries.filter { showSystem || it != AppFilter.System }.forEach { f ->
-                    Choice(f.label, selected = f == filter) { onFilter(f) }
+                    val count = apps?.count { it.matches(f) }
+                    Choice(if (count == null) f.label else "${f.label} $count", selected = f == filter) { onFilter(f) }
                 }
             }
             LazyColumn(
