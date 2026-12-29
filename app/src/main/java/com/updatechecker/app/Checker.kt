@@ -19,8 +19,10 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** What the last check of an app said. [latest] is null when no source knows the app. */
-data class CheckResult(val latest: Latest?, val failed: Boolean = false)
+/** What the last check of an app said. [latest] is null when no source knows the app, [error] tells why a check failed. */
+data class CheckResult(val latest: Latest?, val error: String? = null) {
+    val failed: Boolean get() = error != null
+}
 
 enum class Status { Unchecked, Checking, Update, UpToDate, NotFound, Failed }
 
@@ -39,7 +41,8 @@ object Checker {
         private set
     var lastCheck by mutableStateOf<Long?>(null)
         private set
-    var offline by mutableStateOf(false)
+    /** Why the last full check got no answer at all. */
+    var problem by mutableStateOf<String?>(null)
         private set
 
     fun resultOf(app: AppItem): CheckResult? = results[app.packageName]
@@ -66,7 +69,7 @@ object Checker {
         if (running || apps.isEmpty()) return
         val appContext = context.applicationContext
         running = true
-        offline = false
+        problem = null
         done = 0
         total = apps.size
         scope.launch {
@@ -77,8 +80,9 @@ object Checker {
                         done++
                     }
                 }
-                offline = answers.values.all { it.failed }
-                if (!offline) {
+                if (answers.values.all { it.failed }) {
+                    problem = answers.values.firstNotNullOfOrNull { it.error }
+                } else {
                     val now = System.currentTimeMillis()
                     lastCheck = now
                     save(appContext, now)
@@ -116,7 +120,7 @@ object Checker {
         onResult: suspend (AppItem, CheckResult) -> Unit = { _, _ -> },
     ): Map<String, CheckResult> {
         val answers = java.util.concurrent.ConcurrentHashMap<String, CheckResult>()
-        val slots = Semaphore(6)
+        val slots = Semaphore(4)
         coroutineScope {
             apps.forEach { app ->
                 launch(Dispatchers.IO) {
@@ -134,7 +138,7 @@ object Checker {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        CheckResult(null, failed = true)
+        CheckResult(null, error = e.message ?: e.toString())
     }
 }
 

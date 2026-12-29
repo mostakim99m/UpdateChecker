@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.Build
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -31,10 +33,19 @@ object Sources {
     fun find(context: Context, app: AppItem, useAptoide: Boolean): Latest? {
         GITHUB[app.packageName]?.let { return github(it) }
         // Google has no public API for the newest version on Play, so store apps are looked up on Aptoide.
+        // One source being down must not hide the answer of the other.
+        var problem: Exception? = null
+        fun ask(source: () -> Latest?): Latest? = try {
+            source()
+        } catch (e: Exception) {
+            problem = e
+            null
+        }
         val found = listOfNotNull(
-            if (useAptoide) aptoide(context, app) else null,
-            if (app.store?.packageName != PLAY_STORE) fdroid(app.packageName) else null,
+            if (useAptoide) ask { aptoide(context, app) } else null,
+            if (app.store?.packageName != PLAY_STORE) ask { fdroid(app.packageName) } else null,
         )
+        if (found.isEmpty()) problem?.let { throw it }
         return found.maxByOrNull { it.code }
     }
 
@@ -82,22 +93,49 @@ object Sources {
         )
     }
 
-    /** Null when the source answers that it does not have the app. */
+    /** Null when the source answers that it does not have the app. Busy sources are asked again after a pause. */
     private fun get(address: String): JSONObject? {
-        val connection = URL(address).openConnection() as HttpURLConnection
+        val url = URL(address)
+        var pause = 1_500L
+        repeat(2) {
+            val (code, body) = request(url)
+            if (code != 429 && code < 500) return answer(url, code, body)
+            Thread.sleep(pause)
+            pause *= 3
+        }
+        val (code, body) = request(url)
+        return answer(url, code, body)
+    }
+
+    private fun request(url: URL): Pair<Int, String> {
+        val connection = url.openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 15_000
-            connection.readTimeout = 15_000
+            connection.readTimeout = 20_000
             connection.setRequestProperty("User-Agent", "UpdateChecker/${BuildConfig.VERSION_NAME}")
+            connection.setRequestProperty("Accept", "application/json")
             val code = connection.responseCode
-            if (code == 400 || code == 404 || code == 410) return null
-            if (code != 200) throw IOException("HTTP $code from ${connection.url.host}")
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            return JSONObject(body)
-        } catch (e: JSONException) {
-            throw IOException(e)
+            val stream = if (code < 400) connection.inputStream else connection.errorStream
+            return code to stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        } catch (e: UnknownHostException) {
+            throw IOException("${url.host} was not found", e)
+        } catch (e: SocketTimeoutException) {
+            throw IOException("${url.host} did not answer in time", e)
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun answer(url: URL, code: Int, body: String): JSONObject? {
+        val json = try {
+            JSONObject(body)
+        } catch (e: JSONException) {
+            null
+        }
+        if (code == 200 && json != null) return json
+        // "Not found" comes with different HTTP codes, so the text of the answer decides first.
+        val aptoideError = json?.optJSONArray("errors")?.optJSONObject(0)?.optString("code").orEmpty()
+        if (code == 404 || code == 410 || aptoideError.startsWith("APP-") || json?.optString("error") == "NOT_FOUND") return null
+        throw IOException("${url.host} answered with error $code $aptoideError".trim())
     }
 }

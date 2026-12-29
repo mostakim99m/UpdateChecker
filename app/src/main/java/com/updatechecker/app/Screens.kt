@@ -254,7 +254,7 @@ fun HomeScreen(
                 when {
                     apps == null -> HeroLine(null, "Reading your apps…")
                     Checker.running -> HeroLine("${Checker.done}", "of ${Checker.total} apps checked")
-                    Checker.offline -> HeroLine(null, "Could not reach the update sources. Check your internet and try again.")
+                    Checker.problem != null -> HeroLine(null, "The check failed: ${Checker.problem}")
                     checked == null -> HeroLine("${mine.size}", "apps, not checked yet")
                     updates > 0 -> HeroLine("$updates", if (updates == 1) "update available" else "updates available") {
                         onOpenList(AppFilter.Updates)
@@ -547,7 +547,7 @@ fun DetailsScreen(app: AppItem, onCheck: () -> Unit, onBack: () -> Unit) {
                 Status.Update -> "Version ${latest?.version} is available."
                 Status.NotFound -> if (storeName != null) "No version info found. Look for an update in $storeName."
                 else "No download page found. Search opens Google with the app's name."
-                Status.Failed -> "The check failed. See if the internet is on and try again."
+                Status.Failed -> "The check failed: ${Checker.resultOf(app)?.error}"
                 else -> null
             }
             if (note != null) {
