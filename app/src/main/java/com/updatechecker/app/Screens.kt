@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -265,10 +266,10 @@ fun HomeScreen(
                 }
                 if (apps != null) {
                     UpdateGrid(states)
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Legend(Amber, "Update $updates")
-                        Legend(Mint, "Latest $latest")
-                        Legend(DimGreen, "Unknown ${mine.size - updates - latest}")
+                    Row(Modifier.fillMaxWidth()) {
+                        Legend(Amber, "Update", updates, Modifier.weight(1f))
+                        Legend(Mint, "Latest", latest, Modifier.weight(1f))
+                        Legend(DimGreen, "Unknown", mine.size - updates - latest, Modifier.weight(1f))
                     }
                     val failed = mine.filter { Checker.statusOf(it) == Status.Failed }
                     if (failed.isNotEmpty() && Checker.problem == null && !Checker.running) {
@@ -280,11 +281,8 @@ fun HomeScreen(
                         )
                     }
                 }
-                BigButton(
+                HeroButton(
                     text = if (Checker.running) "Checking…" else "Check all",
-                    container = Color.White,
-                    content = HeroGreen,
-                    modifier = Modifier.fillMaxWidth(),
                     enabled = apps != null && !Checker.running,
                     onClick = onCheckAll,
                 )
@@ -329,35 +327,61 @@ private fun HeroLine(number: String?, text: String, onClick: (() -> Unit)? = nul
     }
 }
 
-/** One cell per app: updates first, then the latest ones, then those no source knows. */
+/** The big button on the green card: white in the light theme, mint in the dark one, where white is glaring. */
+@Composable
+private fun HeroButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
+    BigButton(
+        text,
+        container = if (dark) colors.primary else Color.White,
+        content = if (dark) colors.onPrimary else HeroGreen,
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        onClick = onClick,
+    )
+}
+
+private const val GRID_COLUMNS = 16
+private const val GRID_CELLS = GRID_COLUMNS * 4
+
+/** Updates first, then the latest ones, then the unknown. One cell per app, or a share of them above 64 apps. */
 @Composable
 private fun UpdateGrid(states: List<Status>) {
-    val columns = 16
     val updates = states.count { it == Status.Update }
     val latest = states.count { it == Status.UpToDate }
+    val cells = minOf(states.size, GRID_CELLS)
+    // Rounded up, so that even one update shows.
+    fun share(count: Int) = if (states.isEmpty()) 0 else (count * cells + states.size - 1) / states.size
+    val amber = share(updates)
+    val mint = amber + share(latest)
     Column(
         Modifier.fillMaxWidth().clearAndSetSemantics {
             contentDescription = "$updates of ${states.size} apps have an update"
         },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        states.indices.chunked(columns).forEach { row ->
+        (0 until cells).chunked(GRID_COLUMNS).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { i ->
-                    val color = if (i < updates) Amber else if (i < updates + latest) Mint else DimGreen
+                    val color = if (i < amber) Amber else if (i < mint) Mint else DimGreen
                     Box(Modifier.weight(1f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(color))
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(GRID_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
+/** The number above its name, so that large numbers and large text still fit in one line. */
 @Composable
-private fun Legend(color: Color, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
-        Text(text, fontSize = 14.sp, color = OnHeroSoft)
+private fun Legend(color: Color, name: String, count: Int, modifier: Modifier) {
+    Column(modifier) {
+        Text("$count", fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+            Text(name, fontSize = 14.sp, letterSpacing = 0.sp, maxLines = 1, color = OnHeroSoft)
+        }
     }
 }
 
@@ -713,7 +737,7 @@ fun SystemScreen() {
                         color = Color.White,
                     )
                 }
-                BigButton("Check system update", Color.White, HeroGreen, Modifier.fillMaxWidth()) {
+                HeroButton("Check system update") {
                     context.openSystemUpdate()
                 }
             }
