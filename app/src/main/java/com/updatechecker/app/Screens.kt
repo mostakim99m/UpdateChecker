@@ -614,6 +614,12 @@ fun DetailsScreen(app: AppItem, onCheck: () -> Unit, onBack: () -> Unit) {
                 )
                 Line()
                 InfoRow("Installed from", app.origin)
+                val result = Checker.resultOf(app)
+                val onPlay = result?.onPlay == true || latest?.source == PLAY_SOURCE
+                if (onPlay && app.store?.packageName != PLAY_STORE) {
+                    Line()
+                    PlayLink { context.openInPlay(app.packageName) }
+                }
                 Line()
                 InfoRow("Last updated", dateText(app.updatedAt))
                 Line()
@@ -653,6 +659,24 @@ fun DetailsScreen(app: AppItem, onCheck: () -> Unit, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** For apps that were not installed from the Play Store but have a page there. */
+@Composable
+private fun PlayLink(onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 58.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            "Also on the Play Store",
+            modifier = Modifier.weight(1f),
+            fontSize = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text("Open Play", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
     }
 }
 

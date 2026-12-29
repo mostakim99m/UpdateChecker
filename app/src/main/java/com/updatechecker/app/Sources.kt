@@ -16,6 +16,9 @@ const val PLAY_SOURCE = "Play Store"
 /** The newest version a source knows. [code] is 0 when the source does not tell it. */
 data class Latest(val version: String, val code: Long, val source: String, val url: String)
 
+/** The answer for one app. [onPlay] is true when the app has a Play Store page, even one without a version. */
+data class Found(val latest: Latest?, val onPlay: Boolean)
+
 /** Asks the update APIs. Everything here blocks: call it off the main thread. */
 object Sources {
 
@@ -33,19 +36,27 @@ object Sources {
 
     /**
      * GitHub for my own apps, F-Droid for apps that are not from Play, and the Play Store page for the rest.
-     * Null when no source has the app.
+     * An app that is not from Play is looked up there too, to know whether it has a page.
      */
-    fun find(app: AppItem): Latest? {
-        GITHUB[app.packageName]?.let { return github(it) }
+    fun find(app: AppItem): Found {
+        GITHUB[app.packageName]?.let { return Found(github(it), onPlay = false) }
+        if (app.store?.packageName == PLAY_STORE) return play(app.packageName)
         var problem: Exception? = null
-        if (app.store?.packageName != PLAY_STORE) {
-            try {
-                fdroid(app.packageName)?.let { return it }
-            } catch (e: Exception) {
-                problem = e
-            }
+        val fdroid = try {
+            fdroid(app.packageName)
+        } catch (e: Exception) {
+            problem = e
+            null
         }
-        return play(app.packageName) ?: problem?.let { throw it }
+        val play = try {
+            play(app.packageName)
+        } catch (e: Exception) {
+            problem = e
+            Found(null, onPlay = false)
+        }
+        val latest = fdroid ?: play.latest
+        if (latest == null && !play.onPlay) problem?.let { throw it }
+        return Found(latest, play.onPlay)
     }
 
     fun isOnGitHub(app: AppItem) = app.packageName in GITHUB
@@ -55,16 +66,16 @@ object Sources {
     private val PLAY_VERSION_LOOSE = Regex("""\[\[\["(\d+(?:\.\d+)+[^"]{0,30})"\]\]""")
 
     /** Google has no public API for the newest version, so it is read from the app's Play Store page. */
-    private fun play(packageName: String): Latest? {
+    private fun play(packageName: String): Found {
         val address = "https://play.google.com/store/apps/details?id=$packageName"
         val url = URL("$address&hl=en")
         val (code, page) = fetch(url)
-        if (code == 404) return null
+        if (code == 404) return Found(null, onPlay = false)
         if (code != 200) throw IOException("${url.host} answered with error $code")
         // Some apps show "Varies with device" and have no version here.
-        val version = (PLAY_VERSION.find(page) ?: PLAY_VERSION_LOOSE.find(page))?.groupValues?.get(1) ?: return null
-        if (compareVersions(version, version) == null) return null
-        return Latest(version, 0, PLAY_SOURCE, address)
+        val version = (PLAY_VERSION.find(page) ?: PLAY_VERSION_LOOSE.find(page))?.groupValues?.get(1)
+            ?.takeIf { compareVersions(it, it) != null }
+        return Found(version?.let { Latest(it, 0, PLAY_SOURCE, address) }, onPlay = true)
     }
 
     private fun github(repo: String): Latest? {

@@ -12,6 +12,7 @@ Check every app on your phone for updates in one tap, then open the store or the
 - No download page known for an APK file? The button opens a Google search for it instead.
 - The home screen shows all apps at a glance: update available, latest, or unknown.
 - Filters for updates, store apps, APK files, and apps not updated for 6 months.
+- Apps that did not come from the Play Store but have a page there get an **Open Play** link in their details.
 - App details: installed and latest version, where it came from, size, permissions, open and uninstall.
 - Optional **weekly check** that notifies you when updates are found (off by default).
 - Android version, security patch age and a shortcut to the phone's own system update.

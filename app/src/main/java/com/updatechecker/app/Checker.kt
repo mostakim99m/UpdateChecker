@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** What the last check of an app said. [latest] is null when no source knows the app, [error] tells why a check failed. */
-data class CheckResult(val latest: Latest?, val error: String? = null) {
+data class CheckResult(val latest: Latest?, val error: String? = null, val onPlay: Boolean = false) {
     val failed: Boolean get() = error != null
 }
 
@@ -150,18 +150,19 @@ object Checker {
 
     private fun check(app: AppItem, aptoide: Latest?): CheckResult {
         var problem: String? = null
-        val other = try {
+        val found = try {
             Sources.find(app)
         } catch (e: Exception) {
             problem = e.message ?: e.toString()
             null
         }
+        val other = found?.latest
         val best = when {
             other == null -> aptoide
             aptoide == null -> other
             else -> if ((compareVersions(aptoide.version, other.version) ?: 0) > 0) aptoide else other
         }
-        return CheckResult(best, if (best == null) problem else null)
+        return CheckResult(best, if (best == null) problem else null, found?.onPlay == true)
     }
 }
 
@@ -180,7 +181,8 @@ object Results {
             val item = apps.getJSONObject(key)
             CheckResult(
                 if (!item.has("version")) null
-                else Latest(item.getString("version"), item.getLong("code"), item.getString("source"), item.getString("url"))
+                else Latest(item.getString("version"), item.getLong("code"), item.getString("source"), item.getString("url")),
+                onPlay = item.optBoolean("play"),
             )
         }
     }.getOrDefault(emptyMap())
@@ -193,6 +195,7 @@ object Results {
             result.latest?.let {
                 item.put("version", it.version).put("code", it.code).put("source", it.source).put("url", it.url)
             }
+            if (result.onPlay) item.put("play", true)
             apps.put(name, item)
         }
         runCatching {

@@ -26,15 +26,18 @@ fun Context.openInBrowser(url: String) {
     if (!tryStart(browser) && !tryStart(link)) say("No browser found")
 }
 
+/** The app's page in the Play Store app, or on the web when there is no Play Store. */
+fun Context.openInPlay(packageName: String) {
+    val page = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).setPackage(PLAY_STORE)
+    if (!tryStart(page)) openInBrowser("https://play.google.com/store/apps/details?id=$packageName")
+}
+
 /** Store apps open in their store. The rest open their download page, or a Google search when none is known. */
 fun Context.openUpdate(app: AppItem, latest: Latest?) {
+    if (app.store?.packageName == PLAY_STORE) return openInPlay(app.packageName)
     if (app.store != null) {
         val page = Uri.parse("market://details?id=${app.packageName}")
         if (tryStart(Intent(Intent.ACTION_VIEW, page).setPackage(app.store.packageName))) return
-        if (app.store.packageName == PLAY_STORE) {
-            openInBrowser("https://play.google.com/store/apps/details?id=${app.packageName}")
-            return
-        }
     }
     // The Play Store often cannot update an app that came from an APK file, so its page is no use there.
     val url = if (latest == null || latest.source == PLAY_SOURCE) "" else latest.url
