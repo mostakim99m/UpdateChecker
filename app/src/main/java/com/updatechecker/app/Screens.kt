@@ -24,12 +24,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,11 +43,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +73,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class AppFilter(val label: String) {
@@ -87,6 +92,36 @@ private fun AppItem.matches(filter: AppFilter): Boolean = when (filter) {
     AppFilter.Apk -> isApk
     AppFilter.Old -> isOld
     AppFilter.System -> isSystem
+}
+
+enum class AppSort(val label: String) {
+    Updates("Updates first"),
+    Name("Name"),
+    Recent("Recently updated"),
+    Store("Play Store first"),
+    Apk("APK files first"),
+    Size("Largest first"),
+}
+
+/** The list comes sorted by name and sorting is stable, so equal apps stay in the order of their names. */
+private fun List<AppItem>.sortedFor(sort: AppSort): List<AppItem> {
+    val updatesFirst = compareBy<AppItem> {
+        when (Checker.knownStatusOf(it)) {
+            Status.Update -> 0
+            Status.UpToDate -> 2
+            else -> 1
+        }
+    }
+    return when (sort) {
+        AppSort.Updates -> sortedWith(updatesFirst)
+        AppSort.Name -> this
+        AppSort.Recent -> sortedByDescending { it.updatedAt }
+        AppSort.Store -> sortedWith(
+            compareBy<AppItem> { if (it.store?.packageName == PLAY_STORE) 0 else if (it.store != null) 1 else 2 }.then(updatesFirst)
+        )
+        AppSort.Apk -> sortedWith(compareBy<AppItem> { !it.isApk }.then(updatesFirst))
+        AppSort.Size -> sortedByDescending { it.sizeBytes }
+    }
 }
 
 // ---------- Shared parts ----------
@@ -393,13 +428,31 @@ fun AppsScreen(
     showSystem: Boolean,
     filter: AppFilter,
     onFilter: (AppFilter) -> Unit,
+    sort: AppSort,
+    onSort: (AppSort) -> Unit,
+    hideLatest: Boolean,
+    onHideLatest: (Boolean) -> Unit,
+    query: String,
+    onQuery: (String) -> Unit,
+    listState: LazyListState,
     onCheckAll: () -> Unit,
     onCheck: (AppItem) -> Unit,
     onOpen: (AppItem) -> Unit,
 ) {
     val context = LocalContext.current
-    var query by rememberSaveable { mutableStateOf("") }
-    val shown = apps.orEmpty().filter { it.matches(filter) && it.name.contains(query.trim(), ignoreCase = true) }
+    val scope = rememberCoroutineScope()
+    val toTop = { scope.launch { listState.scrollToItem(0) } }
+    // Sorted again when a check ends, not after every answer, so that rows do not jump away from the finger.
+    val sorted = remember(apps, sort, Checker.running, Checker.lastCheck) { apps?.sortedFor(sort) }
+    val visible = sorted?.filter { !hideLatest || Checker.statusOf(it) != Status.UpToDate }
+    val shown = visible.orEmpty().filter { it.matches(filter) && it.name.contains(query.trim(), ignoreCase = true) }
+
+    var wasRunning by remember { mutableStateOf(Checker.running) }
+    LaunchedEffect(Checker.running) {
+        if (wasRunning && !Checker.running && sort != AppSort.Name) listState.scrollToItem(0)
+        wasRunning = Checker.running
+    }
+
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Apps") {
             TextButton(onClick = onCheckAll, enabled = apps != null && !Checker.running) {
@@ -416,10 +469,18 @@ fun AppsScreen(
         ) {
             TextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = onQuery,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("Search apps") },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+                trailingIcon = {
+                    SortMenu(
+                        sort = sort,
+                        onSort = { onSort(it); toTop() },
+                        hideLatest = hideLatest,
+                        onHideLatest = { onHideLatest(it); toTop() },
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = TextFieldDefaults.colors(
@@ -434,8 +495,11 @@ fun AppsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 AppFilter.entries.filter { showSystem || it != AppFilter.System }.forEach { f ->
-                    val count = apps?.count { it.matches(f) }
-                    Choice(if (count == null) f.label else "${f.label} $count", selected = f == filter) { onFilter(f) }
+                    val count = visible?.count { it.matches(f) }
+                    Choice(if (count == null) f.label else "${f.label} $count", selected = f == filter) {
+                        onFilter(f)
+                        toTop()
+                    }
                 }
             }
             LazyColumn(
@@ -443,6 +507,7 @@ fun AppsScreen(
                     .fillMaxSize()
                     .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .background(MaterialTheme.colorScheme.surface),
+                state = listState,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
             ) {
                 if (shown.isEmpty()) {
@@ -454,6 +519,7 @@ fun AppsScreen(
                                 query.isNotBlank() -> "No app with this name"
                                 filter == AppFilter.Updates && Checker.lastCheck == null -> "Tap Check all to look for updates"
                                 filter == AppFilter.Updates -> "No updates found"
+                                hideLatest -> "Nothing here. Apps with the latest version are hidden."
                                 else -> "Nothing here"
                             },
                             modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
@@ -472,6 +538,58 @@ fun AppsScreen(
                     Line()
                 }
             }
+        }
+    }
+}
+
+/** Sorting and hiding behind one icon in the search field. The icon is coloured while apps are hidden. */
+@Composable
+private fun SortMenu(sort: AppSort, onSort: (AppSort) -> Unit, hideLatest: Boolean, onHideLatest: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+
+    @Composable
+    fun Item(text: String, selected: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+        text = {
+            Text(
+                text,
+                fontSize = 16.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = if (selected) colors.primary else colors.onSurface,
+            )
+        },
+        trailingIcon = {
+            if (selected) Icon(painterResource(R.drawable.ic_check), contentDescription = "Selected", tint = colors.primary)
+        },
+        onClick = {
+            open = false
+            onClick()
+        },
+    )
+
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(
+                painterResource(R.drawable.ic_sort),
+                contentDescription = "Sort and hide",
+                tint = if (hideLatest) colors.primary else colors.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = colors.surface,
+        ) {
+            Text(
+                "Sort by",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                fontSize = 14.sp,
+                color = colors.onSurfaceVariant,
+            )
+            AppSort.entries.forEach { s -> Item(s.label, selected = s == sort) { onSort(s) } }
+            Line()
+            Item("Hide latest", selected = hideLatest) { onHideLatest(!hideLatest) }
         }
     }
 }

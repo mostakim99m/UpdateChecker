@@ -68,6 +68,9 @@ object Checker {
         return results[app.packageName]?.statusFor(app) ?: Status.Unchecked
     }
 
+    /** The answer so far, also while the app is being checked again. */
+    fun knownStatusOf(app: AppItem): Status = results[app.packageName]?.statusFor(app) ?: Status.Unchecked
+
     /** Shows the answers of the last check, also those of the weekly check in the background. */
     fun restore(context: Context) {
         val time = Results.time(context)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -131,6 +132,12 @@ class MainActivity : ComponentActivity() {
 
             var tab by rememberSaveable { mutableStateOf(Tab.Home) }
             var filter by rememberSaveable { mutableStateOf(AppFilter.All) }
+            var query by rememberSaveable { mutableStateOf("") }
+            val listState = rememberLazyListState()
+            var sort by remember {
+                mutableStateOf(AppSort.entries.find { it.name == prefs.getString("sort", null) } ?: AppSort.Updates)
+            }
+            var hideLatest by remember { mutableStateOf(prefs.getBoolean("hideLatest", false)) }
             var openPackage by rememberSaveable { mutableStateOf<String?>(null) }
             val openApp = list.firstOrNull { it.packageName == openPackage }
 
@@ -162,6 +169,19 @@ class MainActivity : ComponentActivity() {
                                         showSystem = showSystem,
                                         filter = filter,
                                         onFilter = { filter = it },
+                                        sort = sort,
+                                        onSort = {
+                                            sort = it
+                                            prefs.edit().putString("sort", it.name).apply()
+                                        },
+                                        hideLatest = hideLatest,
+                                        onHideLatest = {
+                                            hideLatest = it
+                                            prefs.edit().putBoolean("hideLatest", it).apply()
+                                        },
+                                        query = query,
+                                        onQuery = { query = it },
+                                        listState = listState,
                                         onCheckAll = checkAll,
                                         onCheck = { Checker.checkOne(this@MainActivity, it, aptoide) },
                                         onOpen = { openPackage = it.packageName },
