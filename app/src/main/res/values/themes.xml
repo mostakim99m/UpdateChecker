@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.UpdateChecker" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Shown for a moment while the app starts: green in both themes, never white. -->
+    <style name="Theme.UpdateChecker" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash</item>
+        <item name="android:statusBarColor">@color/ic_bg</item>
+        <item name="android:navigationBarColor">@color/ic_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

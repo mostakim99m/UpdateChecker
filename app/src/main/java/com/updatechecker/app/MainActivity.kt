@@ -1,6 +1,7 @@
 package com.updatechecker.app
 
 import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -34,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -120,6 +122,10 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                 }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                // Replaces the start screen behind the app, so that it never shows through.
+                window.setBackgroundDrawable(
+                    ColorDrawable((if (dark) DarkColors else LightColors).background.toArgb())
+                )
             }
 
             var apps by remember { mutableStateOf<List<AppItem>?>(null) }
